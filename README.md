@@ -1,0 +1,130 @@
+# crypto-market-scanner
+
+Scan the top crypto coins for LONG/SHORT entry signals — **analysis only**.
+This tool never places orders, never holds keys, and never needs an account.
+
+It screens the top-N coins by market cap, keeps the ones listed on Binance
+spot, analyses 4H candles (primary) with 1H confirmation, and writes a
+Markdown report + a machine-readable JSON file.
+
+- **Direction score 0–7 per side** — EMA trend stack, RSI window, MACD
+  histogram, volume confirmation, extreme-funding contrarian edge, 1H
+  confirmation.
+- **BTC regime proxy + gate** — weak counter-trend alt signals (score < 6)
+  are blocked while BTC trends strongly the other way; strong setups
+  (score ≥ 6) pass through, flagged as against-the-gate.
+- **ATR-based levels** — risk = 1.5 ATR, TP1 = +2R, TP2 = +3R; coins too
+  extended from EMA20 (> 2 ATR) are WAIT, not chased.
+- **Long watchlist** — coins leaning long but not entry-ready yet.
+- **Top gainers** — coins up ≥ 5% in 24h from the CoinGecko top-1000
+  (watchlist, not entry signals).
+- **Honest unknowns** — when a value cannot be computed it is reported as
+  UNKNOWN, never guessed.
+
+## Data sources (all public, no API key)
+
+| Need | Source |
+| --- | --- |
+| Market-cap ranking | CoinGecko `/coins/markets` |
+| Binance spot listing check | CoinGecko `/exchanges/binance/tickers` |
+| Candles (4H/1H), funding, OI, volume | Hyperliquid `info` endpoint |
+
+The Binance REST API is geo-blocked from some networks/regions
+(HTTP 451) — the scanner probes it once per run and records the result,
+then uses Hyperliquid candles as the price feed (Hyperliquid prices
+broadly track Binance). Binance funding is UNKNOWN when the API is
+unreachable; Hyperliquid funding is used instead.
+
+## Install & run
+
+Requires Python 3.10+ and `curl` (used for large Hyperliquid responses).
+Standard library only — no pip dependencies.
+
+```bash
+git clone https://github.com/myfufufafa/crypto-market-scanner.git
+cd crypto-market-scanner
+python -m crypto_market_scanner --universe 250 --out output
+```
+
+Options:
+
+```
+--universe N     top-N coins by market cap to scan (default 250)
+--out DIR        output directory for report + JSON (default ./output)
+--no-gainers     skip the top-1000 gainer pool
+--min-score N    minimum direction score for an action signal (default 5;
+                 one point below still yields a LOW-confidence signal)
+```
+
+Output per run: `output/signals-YYYY-MM-DD.md` and
+`output/signals-YYYY-MM-DD.json`, plus `output/oi_snapshot.json` (open
+interest snapshot, used to compute OI change on the next run). A real
+sample report from a top-10 smoke run is in
+[`examples/signals-sample.md`](examples/signals-sample.md).
+
+## Interpreting the output
+
+- **LONG / SHORT (HIGH/MEDIUM/LOW)** — an action signal. Confidence
+  measures *indicator alignment*, not win probability. Always verify
+  price and levels before acting.
+- **WAIT** — no dominant direction, blocked by the BTC gate, too extended,
+  or ATR unknown. The reason is printed.
+- **Long watchlist** — not entry signals. Enter only if the score later
+  reaches ≥ 5 with a full setup.
+- **Top gainers** — not entry signals. Do not chase price; enter only on
+  a pullback + full setup. RSI4 ≥ 70 = hot/overbought.
+
+## Method (summary)
+
+```
+LONG/SHORT score (0-7 per side):
+  L1  EMA trend stack 4H .......... 0-2
+  L2  RSI 4H in window ............ 0-1
+  L3  MACD histogram sign ......... 0-1
+  L4  Volume above 20-bar average . 0-1
+  L5  Extreme funding (contrarian)  0-1
+  L6  1H confirmation ............. 0-1
+
+Action signal: score >= 5 and strictly above the other side.
+Score 4 with a lead: LOW-confidence signal.
+BTC gate: weak counter-trend (score < 6) blocked; >= 6 passes, flagged.
+Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
+```
+
+## Design notes
+
+- **Data is data.** Everything fetched from CoinGecko/Hyperliquid is
+  parsed as JSON and only ever read as numbers and strings. Nothing
+  fetched is executed, rendered as code, or passed to a shell — market
+  data can contain arbitrary text, and this scanner treats it as
+  untrusted input.
+- **No look-ahead.** Every indicator is computed from candles at or
+  before the bar it describes; the last (still-forming) bar is excluded
+  from volume comparison.
+- **Neutral funding scores zero.** Funding only counts when extreme
+  (contrarian edge); neutral funding adds nothing to either side.
+- **Negative results are results.** A run with zero action signals is a
+  valid outcome, reported as such — the scanner does not lower its bar
+  to manufacture signals.
+
+## Tests
+
+Offline unit tests with synthetic candles (no network):
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Limitations (read before using)
+
+- This is a **screener, not a backtested strategy**. Scores were not
+  validated out-of-sample; past alignment does not predict future moves.
+- Signals are computed from Hyperliquid candles, not Binance candles.
+- CoinGecko free tier is rate-limited; a full top-250 run takes several
+  minutes (sleeps between paginated calls).
+- OI change is only meaningful when runs are far enough apart.
+- Nothing here is financial advice.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

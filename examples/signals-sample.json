@@ -1,0 +1,158 @@
+{
+ "generated_utc": "2026-12-02 02:15:37 UTC",
+ "generated_local": "2026-12-02 02:15 UTC",
+ "scanner_version": "0.1.0",
+ "binance_reachability": {
+  "spot_ping": "HTTP 451 { \"code\": 0, \"msg\": \"Service unavailable from a restricted location according to 'b. Eligibility' in https://www.binance.com/en/terms. Please contact customer service if you believe you recei",
+  "fapi_ping": "HTTP 451 { \"code\": 0, \"msg\": \"Service unavailable from a restricted location according to 'b. Eligibility' in https://www.binance.com/en/terms. Please contact customer service if you believe you recei"
+ },
+ "universe_top": 10,
+ "universe_n": 10,
+ "universe_effective": 7,
+ "analyzed": 7,
+ "regime": {
+  "score": 46,
+  "zone": "NEUTRAL",
+  "breadth_pct": 42.9,
+  "avg_funding_h": 2.2654285714285715e-06,
+  "notes": [
+   "BTC 4H trend moderately bearish",
+   "breadth 43% of coins above EMA50 4H",
+   "average funding neutral (+0.002%/8h)",
+   "BTC -20.1% from 500h high"
+  ]
+ },
+ "btc_gate": null,
+ "counts": {
+  "LONG": 0,
+  "SHORT": 3,
+  "WAIT": 4,
+  "LONG_WATCH": 1,
+  "TOP_GAINERS": 0
+ },
+ "gainers_disabled": true,
+ "signals": [
+  {
+   "symbol": "BTC",
+   "direction": "SHORT",
+   "score": 4,
+   "confidence": "LOW",
+   "setup": "pullback/continuation",
+   "against_btc_gate": false,
+   "entry_lo": 59729.0,
+   "entry_hi": 60016.388063,
+   "sl": 61421.756846,
+   "tp1": 56774.568402,
+   "tp2": 55225.505587,
+   "risk_atr": 1549.062815,
+   "atr4": 1032.708543,
+   "invalidation": "4H close above SL 61,421.76",
+   "reason": "4H trend bear (score 4/7); RSI4 48; MACD hist +56.1490; vol 0.8x average; funding +0.010%/8h; OI change UNKNOWN (first snapshot); setup pullback/continuation",
+   "rank": 1,
+   "mcap": 1199159023312
+  },
+  {
+   "symbol": "ETH",
+   "direction": "SHORT",
+   "score": 5,
+   "confidence": "MEDIUM",
+   "setup": "pullback/continuation",
+   "against_btc_gate": false,
+   "entry_lo": 1660.3,
+   "entry_hi": 1672.464346,
+   "sl": 1714.878417,
+   "tp1": 1569.389684,
+   "tp2": 1520.893439,
+   "risk_atr": 48.496244,
+   "atr4": 32.33083,
+   "invalidation": "4H close above SL 1,714.88",
+   "reason": "4H trend bear (score 5/7); RSI4 47; MACD hist +1.8318; vol 1.2x average; funding -0.001%/8h; OI change UNKNOWN (first snapshot); setup pullback/continuation",
+   "rank": 2,
+   "mcap": 202686061987
+  },
+  {
+   "symbol": "BNB",
+   "direction": "WAIT",
+   "score": 3,
+   "confidence": null,
+   "reason": "LONG score 3/7, SHORT 1/7 \u2014 no dominant direction",
+   "rank": 4,
+   "mcap": 74153555352
+  },
+  {
+   "symbol": "XRP",
+   "direction": "WAIT",
+   "score": 3,
+   "confidence": null,
+   "reason": "LONG score 2/7, SHORT 3/7 \u2014 no dominant direction",
+   "rank": 6,
+   "mcap": 59848360514
+  },
+  {
+   "symbol": "SOL",
+   "direction": "WAIT",
+   "score": 2,
+   "confidence": null,
+   "reason": "LONG score 2/7, SHORT 2/7 \u2014 no dominant direction",
+   "rank": 7,
+   "mcap": 42739313610
+  },
+  {
+   "symbol": "TRX",
+   "direction": "SHORT",
+   "score": 4,
+   "confidence": "LOW",
+   "setup": "pullback/continuation",
+   "against_btc_gate": false,
+   "entry_lo": 0.28922,
+   "entry_hi": 0.291717,
+   "sl": 0.294214,
+   "tp1": 0.282977,
+   "tp2": 0.279231,
+   "risk_atr": 0.003746,
+   "atr4": 0.002497,
+   "invalidation": "4H close above SL 0.294214",
+   "reason": "4H trend bear (score 4/7); RSI4 31; MACD hist -0.0005; vol 0.4x average; funding -0.014%/8h; OI change UNKNOWN (first snapshot); setup pullback/continuation",
+   "rank": 9,
+   "mcap": 27525620109
+  },
+  {
+   "symbol": "HYPE",
+   "direction": "WAIT",
+   "score": 2,
+   "confidence": null,
+   "reason": "LONG score 2/7, SHORT 2/7 \u2014 no dominant direction",
+   "rank": 10,
+   "mcap": 15928588183
+  }
+ ],
+ "long_watch": [
+  {
+   "symbol": "BNB",
+   "long_score": 3,
+   "short_score": 1,
+   "price": 564.83,
+   "rsi4": 58.5,
+   "funding_8h_pct": -0.002,
+   "sup_near": 540.16,
+   "res_near": 567.95,
+   "why": "LONG score 3/7 > SHORT 1/7"
+  }
+ ],
+ "top_gainers": [],
+ "no_candles": [],
+ "skipped": [
+  [
+   "USDT",
+   "stable/wrapped \u2014 not a standalone signal"
+  ],
+  [
+   "USDC",
+   "stable/wrapped \u2014 not a standalone signal"
+  ],
+  [
+   "FIGR_HELOC",
+   "not listed on Binance spot (CoinGecko)"
+  ]
+ ]
+}
