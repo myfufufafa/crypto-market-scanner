@@ -20,6 +20,8 @@ import time
 import urllib.error
 import urllib.request
 
+from crypto_market_scanner.secure_fetch import build_opener, validate_fetch_url
+
 HL_URL = "https://api.hyperliquid.xyz/info"
 CG_URL = "https://api.coingecko.com/api/v3"
 USER_AGENT = {"User-Agent": "crypto-market-scanner/1.0"}
@@ -38,16 +40,24 @@ def now_ms():
 
 
 def http_json(url, payload=None, timeout=30, retries=3):
-    """GET (``payload=None``) or POST JSON. Retries 429/5xx with backoff."""
+    """GET (``payload=None``) or POST JSON. Retries 429/5xx with backoff.
+
+    The URL is validated against the SSRF rules in ``secure_fetch``
+    before any network access, and redirects are never followed.
+    """
+    reason = validate_fetch_url(url)
+    if reason is not None:
+        raise RuntimeError(f"refusing to fetch {url}: {reason}")
     data = json.dumps(payload).encode() if payload is not None else None
     headers = dict(USER_AGENT)
     if payload is not None:
         headers["Content-Type"] = "application/json"
+    opener = build_opener()
     last_err = None
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, data=data, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 parsed = json.load(resp)
             if parsed is None:
                 raise RuntimeError("empty/null response body")
@@ -69,11 +79,17 @@ def curl_json(url, payload, timeout=30):
 
     Used for Hyperliquid: large chunked responses (``metaAndAssetCtxs``,
     ~73 KB) can trigger ``IncompleteRead`` under urllib, while curl
-    returns HTTP 200 in ~2s.
+    returns HTTP 200 in ~2s. ``-f`` fails on HTTP errors and
+    ``--max-redirs 0`` refuses redirects (same SSRF rules as the
+    urllib path); the URL is validated before any network access.
     """
+    reason = validate_fetch_url(url)
+    if reason is not None:
+        raise RuntimeError(f"refusing to fetch {url}: {reason}")
     data = json.dumps(payload)
     result = subprocess.run(
-        ["curl", "-s", "--max-time", str(timeout), "-X", "POST", url,
+        ["curl", "-s", "-f", "--max-redirs", "0", "--max-time", str(timeout),
+         "-X", "POST", url,
          "-H", "Content-Type: application/json", "-d", data],
         capture_output=True, text=True, timeout=timeout + 10)
     if result.returncode != 0:
@@ -108,13 +124,18 @@ def test_binance_reachability():
     outcome from some networks — it is recorded, not treated as fatal.
     """
     out = {}
+    opener = build_opener()
     for name, url in [
         ("spot_ping", "https://api.binance.com/api/v3/ping"),
         ("fapi_ping", "https://fapi.binance.com/fapi/v1/ping"),
     ]:
+        reason = validate_fetch_url(url)
+        if reason is not None:
+            out[name] = f"REFUSED {reason}"
+            continue
         try:
             req = urllib.request.Request(url, headers=dict(USER_AGENT))
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with opener.open(req, timeout=15) as resp:
                 out[name] = f"HTTP {resp.status} reachable"
         except urllib.error.HTTPError as e:
             # Collapse to one line: error bodies are multi-line JSON and

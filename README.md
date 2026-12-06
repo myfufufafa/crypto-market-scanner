@@ -106,6 +106,30 @@ Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
 - **Negative results are results.** A run with zero action signals is a
   valid outcome, reported as such — the scanner does not lower its bar
   to manufacture signals.
+- **SSRF-hardened fetching (v0.2.0).** All fetches go through
+  `secure_fetch.py`: HTTPS-only, host allowlist (CoinGecko, Hyperliquid,
+  Binance spot + futures), no credentials in URLs, encoded-IP hostnames
+  rejected before DNS, every resolved IP must be public (with one
+  documented exception: the 198.18.0.0/15 benchmarking range used by
+  some egress proxies), and redirects are never followed — neither by
+  urllib nor by the curl fallback. A URL that fails validation is
+  refused before any socket is opened. Residual gap, stated honestly:
+  DNS is resolved before the fetch and again during it, so a hostile
+  DNS server could answer differently the second time (rebinding /
+  TOCTOU); fully closing that needs IP pinning, out of scope for a
+  read-only CLI.
+- **Trust boundaries (from `hunt-jwt-crypto` / `hunt-graphql`,
+  Claude-BugHunter, MIT).** This scanner has no auth and no mutations,
+  but the same "attacker-controlled string reaches a dangerous sink"
+  shape applies: never trust an identity claim from a token/header the
+  sender wrote (if auth is ever added, `alg` must be allowlisted
+  server-side, `kid`/`jku`/`x5u`/`jwk` never trusted from the token,
+  `exp` enforced); never trust an ID from one endpoint when calling
+  another (treat it as untrusted data); never send a URL/parameter
+  taken from external input to a fetcher without the allowlist above;
+  bound pagination/batch/depth and time out every request; and
+  distinguish "endpoint is open" (informational) from "sensitive data
+  is exposed" (real impact) in any report.
 
 ## Tests
 

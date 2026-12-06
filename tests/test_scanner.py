@@ -369,9 +369,12 @@ class TestFetchGuards(unittest.TestCase):
         with patch("crypto_market_scanner.fetch.subprocess.run",
                    return_value=fake):
             with self.assertRaises(RuntimeError):
+                # example.invalid is not allowlisted: refused before any
+                # subprocess call — still a loud RuntimeError, as required.
                 curl_json("https://example.invalid/info", {"type": "x"})
 
     def test_curl_valid_body_passes_through(self):
+        import socket
         from unittest.mock import patch
 
         from crypto_market_scanner.fetch import curl_json
@@ -380,9 +383,12 @@ class TestFetchGuards(unittest.TestCase):
         fake.returncode = 0
         fake.stdout = '{"ok": true}'
         fake.stderr = ""
-        with patch("crypto_market_scanner.fetch.subprocess.run",
+        addrinfo = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+        with patch("crypto_market_scanner.secure_fetch.socket.getaddrinfo",
+                   return_value=addrinfo), \
+             patch("crypto_market_scanner.fetch.subprocess.run",
                    return_value=fake):
-            self.assertEqual(curl_json("https://example.invalid/info",
+            self.assertEqual(curl_json("https://api.hyperliquid.xyz/info",
                                        {"type": "x"}), {"ok": True})
 
 
