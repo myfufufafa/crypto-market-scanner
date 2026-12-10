@@ -106,6 +106,19 @@ Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
 - **Negative results are results.** A run with zero action signals is a
   valid outcome, reported as such — the scanner does not lower its bar
   to manufacture signals.
+- **Typed errors + load-once catalog (v0.3.0, patterns from `ccxt`,
+  MIT).** `errors.py`: `ScannerError` base with `FetchRefused`
+  (SSRF gate — never retried), `TransientError` (network/429/5xx —
+  the only kind retried, with backoff), `UpstreamError` (other 4xx —
+  never retried). The old code retried *every* exception three times,
+  including 400s that could never succeed. `universe.py`: one
+  canonical coin record (`normalize_coin`, fixed key order, symbol
+  uppercased) shared by the top-N and gainer-pool fetchers, and a
+  `Universe` catalog loaded once per run (`top` / `gainer_pool` /
+  `effective`) that every consumer validates against instead of
+  re-deriving — the `load_markets` shape. A contract test asserts both
+  fetch paths (urllib + curl) refuse the same bad URLs before any
+  network or subprocess is touched.
 - **SSRF-hardened fetching (v0.2.0).** All fetches go through
   `secure_fetch.py`: HTTPS-only, host allowlist (CoinGecko, Hyperliquid,
   Binance spot + futures), no credentials in URLs, encoded-IP hostnames

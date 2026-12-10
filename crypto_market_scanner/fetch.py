@@ -20,19 +20,18 @@ import time
 import urllib.error
 import urllib.request
 
+from crypto_market_scanner.errors import (
+    FetchRefused, TransientError, UpstreamError,
+)
 from crypto_market_scanner.secure_fetch import build_opener, validate_fetch_url
+from crypto_market_scanner.universe import EXCLUDE_SYMBOLS, normalize_coin
+
+# Re-exported here so existing imports keep working.
+__all__ = ["EXCLUDE_SYMBOLS"]
 
 HL_URL = "https://api.hyperliquid.xyz/info"
 CG_URL = "https://api.coingecko.com/api/v3"
 USER_AGENT = {"User-Agent": "crypto-market-scanner/1.0"}
-
-# Stablecoins, wrapped assets and staking proxies: never scanned as
-# standalone trade signals.
-EXCLUDE_SYMBOLS = {
-    "USDT", "USDC", "DAI", "FDUSD", "USDE", "TUSD", "USD1", "USDD", "PYUSD",
-    "STETH", "WSTETH", "WBTC", "WBETH", "WEETH", "CBBTC", "WETH", "RETH",
-    "SUSDE", "EUTBL", "XAUT", "PAXG",
-}
 
 
 def now_ms():
@@ -40,14 +39,19 @@ def now_ms():
 
 
 def http_json(url, payload=None, timeout=30, retries=3):
-    """GET (``payload=None``) or POST JSON. Retries 429/5xx with backoff.
+    """GET (``payload=None``) or POST JSON.
 
-    The URL is validated against the SSRF rules in ``secure_fetch``
-    before any network access, and redirects are never followed.
+    Retries ONLY transient failures (network error, timeout, HTTP 429,
+    5xx) with backoff — the ``ccxt`` rule: a user/upstream error (other
+    4xx) is raised immediately, never retried, and a refused URL
+    (``FetchRefused``) fails before any socket is opened.
+
+    Raises ``FetchRefused`` (SSRF gate), ``TransientError`` (retryable,
+    retries exhausted) or ``UpstreamError`` (non-retryable 4xx).
     """
     reason = validate_fetch_url(url)
     if reason is not None:
-        raise RuntimeError(f"refusing to fetch {url}: {reason}")
+        raise FetchRefused(f"refusing to fetch {url}: {reason}")
     data = json.dumps(payload).encode() if payload is not None else None
     headers = dict(USER_AGENT)
     if payload is not None:
@@ -60,18 +64,24 @@ def http_json(url, payload=None, timeout=30, retries=3):
             with opener.open(req, timeout=timeout) as resp:
                 parsed = json.load(resp)
             if parsed is None:
-                raise RuntimeError("empty/null response body")
+                raise TransientError("empty/null response body")
             return parsed
         except urllib.error.HTTPError as e:
-            last_err = f"HTTP {e.code}"
             if e.code == 429:
+                last_err = f"HTTP {e.code}"
                 time.sleep(20 * (attempt + 1))
                 continue
+            if 500 <= e.code < 600:
+                last_err = f"HTTP {e.code}"
+                time.sleep(3 * (attempt + 1))
+                continue
+            raise UpstreamError(f"HTTP {e.code} from {url}")
+        except TransientError:
             raise
         except Exception as e:  # timeout / connection error
             last_err = str(e)
             time.sleep(3 * (attempt + 1))
-    raise RuntimeError(f"http_json failed {url}: {last_err}")
+    raise TransientError(f"http_json failed {url}: {last_err}")
 
 
 def curl_json(url, payload, timeout=30):
@@ -85,7 +95,7 @@ def curl_json(url, payload, timeout=30):
     """
     reason = validate_fetch_url(url)
     if reason is not None:
-        raise RuntimeError(f"refusing to fetch {url}: {reason}")
+        raise FetchRefused(f"refusing to fetch {url}: {reason}")
     data = json.dumps(payload)
     result = subprocess.run(
         ["curl", "-s", "-f", "--max-redirs", "0", "--max-time", str(timeout),
@@ -93,21 +103,24 @@ def curl_json(url, payload, timeout=30):
          "-H", "Content-Type: application/json", "-d", data],
         capture_output=True, text=True, timeout=timeout + 10)
     if result.returncode != 0:
-        raise RuntimeError(f"curl failed rc={result.returncode}: {result.stderr[:200]}")
+        raise TransientError(
+            f"curl failed rc={result.returncode}: {result.stderr[:200]}")
     parsed = json.loads(result.stdout)
     if parsed is None:
         # Hyperliquid occasionally answers a transient "null" body on
         # HTTP 200; treat it as a failure so the caller retries/falls back
         # instead of unpacking None downstream.
-        raise RuntimeError("curl returned null body")
+        raise TransientError("curl returned null body")
     return parsed
 
 
 def hl_post(payload):
     try:
         return curl_json(HL_URL, payload)
-    except Exception as e:
-        # Fallback to urllib (works for small responses).
+    except TransientError as e:
+        # Fallback to urllib (works for small responses). Only transient
+        # curl failures fall back — a FetchRefused is a local decision
+        # and must not be retried through another client.
         print(f"  [hl_post] curl failed ({e}), falling back to urllib...", flush=True)
         return http_json(HL_URL, payload=payload)
 
@@ -148,7 +161,11 @@ def test_binance_reachability():
 
 
 def fetch_cg_top(n=250):
-    """Top-N coins by market cap (CoinGecko ``/coins/markets``)."""
+    """Top-N coins by market cap (CoinGecko ``/coins/markets``).
+
+    Records are normalised by ``universe.normalize_coin`` — the single
+    canonical coin shape, shared with ``fetch_cg_pages``.
+    """
     per_page = 100
     pages = (n + per_page - 1) // per_page
     out = []
@@ -157,12 +174,7 @@ def fetch_cg_top(n=250):
                       f"&per_page={per_page}&page={page}&sparkline=false"
                       "&price_change_percentage=24h")
         for c in data:
-            out.append({
-                "id": c["id"], "symbol": c["symbol"].upper(), "name": c["name"],
-                "rank": c["market_cap_rank"], "mcap": c["market_cap"],
-                "price": c["current_price"], "vol24": c["total_volume"],
-                "chg24": c.get("price_change_percentage_24h"),
-            })
+            out.append(normalize_coin(c))
         if page < pages:
             time.sleep(2)
     return out[:n]
@@ -176,12 +188,7 @@ def fetch_cg_pages(pages):
                       f"&per_page=100&page={page}&sparkline=false"
                       "&price_change_percentage=24h")
         for c in data:
-            out.append({
-                "id": c["id"], "symbol": c["symbol"].upper(), "name": c["name"],
-                "rank": c["market_cap_rank"], "mcap": c["market_cap"],
-                "price": c["current_price"], "vol24": c["total_volume"],
-                "chg24": c.get("price_change_percentage_24h"),
-            })
+            out.append(normalize_coin(c))
         time.sleep(2)
     return out
 

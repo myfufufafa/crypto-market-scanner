@@ -21,12 +21,13 @@ from datetime import datetime, timezone
 from . import __version__
 from .analyze import (analyze_coin, btc_regime, build_signal,
                       long_watchlist, top_gainers)
-from .fetch import (EXCLUDE_SYMBOLS, fetch_binance_spot_bases,
+from .fetch import (fetch_binance_spot_bases,
                     fetch_candles, fetch_cg_pages, fetch_cg_top,
                     fetch_hl_ctx, load_oi_snapshot, save_oi_snapshot,
                     test_binance_reachability)
 from .indicators import fmt
 from .report import build_json, build_markdown
+from .universe import Universe
 
 
 def parse_args(argv=None):
@@ -62,6 +63,7 @@ def run(args):
     print(f"2) CoinGecko top-{args.universe} by market cap...")
     top = fetch_cg_top(args.universe)
     print(f"   {len(top)} coins")
+    catalog = Universe(top)
 
     print("3) Verifying Binance spot listing (CoinGecko tickers)...")
     bases = fetch_binance_spot_bases()
@@ -71,27 +73,16 @@ def run(args):
     hl_ctx = fetch_hl_ctx()
     print(f"   {len(hl_ctx)} Hyperliquid perps")
 
-    gainers_pool = list(top)
+    gainers_pool = catalog.coins
     if not args.no_gainers:
         print("4b) CoinGecko top-1000 for the gainer pool...")
         pool_extra = fetch_cg_pages(range(3, 11))  # ranks 201-1000
-        seen = {c["symbol"] for c in top}
-        gainers_pool += [c for c in pool_extra if c["symbol"] not in seen]
+        gainers_pool = catalog.gainer_pool(pool_extra)
         print(f"   gainer pool: {len(gainers_pool)} coins (ranks 1-1000)")
 
-    # Universe: top-N ∩ Binance spot, minus stable/wrapped.
-    universe, skipped = [], []
-    for c in top:
-        sym = c["symbol"]
-        if sym in EXCLUDE_SYMBOLS:
-            skipped.append((sym, "stable/wrapped — not a standalone signal"))
-            continue
-        if sym not in bases:
-            skipped.append((sym, "not listed on Binance spot (CoinGecko)"))
-            continue
-        c["binance_listed"] = True
-        c["hl_listed"] = sym in hl_ctx
-        universe.append(c)
+    # Universe: top-N ∩ Binance spot, minus stable/wrapped (loaded once,
+    # validated against the catalog — the ccxt load_markets pattern).
+    universe, skipped = catalog.effective(bases, hl_ctx)
     print(f"   effective universe: {len(universe)} coins "
           f"(top-{args.universe} ∩ Binance spot, ex stable/wrapped)")
 

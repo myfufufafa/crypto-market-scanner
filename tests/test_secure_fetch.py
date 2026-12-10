@@ -138,19 +138,21 @@ class TestNoRedirect(unittest.TestCase):
 class TestFetchWiring(unittest.TestCase):
     def test_http_json_refuses_disallowed_url_without_network(self):
         """A disallowed URL must fail before any socket is opened."""
+        from crypto_market_scanner.errors import FetchRefused
         from crypto_market_scanner.fetch import http_json
 
         with patch("urllib.request.OpenerDirector.open",
                    side_effect=AssertionError("network touched")):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(FetchRefused):
                 http_json("https://evil.example.com/x")
 
     def test_curl_json_refuses_disallowed_url_without_subprocess(self):
+        from crypto_market_scanner.errors import FetchRefused
         from crypto_market_scanner.fetch import curl_json
 
         with patch("crypto_market_scanner.fetch.subprocess.run",
                    side_effect=AssertionError("subprocess touched")):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(FetchRefused):
                 curl_json("https://evil.example.com/info", {"type": "x"})
 
     def test_curl_json_passes_no_redirect_flag(self):
