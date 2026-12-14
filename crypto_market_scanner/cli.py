@@ -27,6 +27,9 @@ from .fetch import (fetch_binance_spot_bases,
                     test_binance_reachability)
 from .indicators import fmt
 from .report import build_json, build_markdown
+from .snapshot import (SnapshotError, canonical, compare,
+                       load_snapshot_file, previous_snapshot,
+                       render_json, render_markdown, write_snapshot)
 from .universe import Universe
 
 
@@ -44,8 +47,35 @@ def parse_args(argv=None):
     p.add_argument("--min-score", type=int, default=5,
                    help="minimum direction score for an action signal "
                         "(default 5; score 4 still yields a LOW signal)")
+    p.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),
+                   help="offline: diff two signals/snapshot JSON files "
+                        "and exit (no network)")
+    p.add_argument("--compare-format", choices=("markdown", "json"),
+                   default="markdown", help="--compare output format")
+    p.add_argument("--compare-out", metavar="FILE",
+                   help="write --compare output to FILE instead of stdout")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
+
+
+def run_compare(args):
+    """Offline run-to-run diff; never touches the network."""
+    try:
+        before = load_snapshot_file(args.compare[0])
+        after = load_snapshot_file(args.compare[1])
+    except SnapshotError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    diff = compare(before, after)
+    text = (render_json(diff) if args.compare_format == "json"
+            else render_markdown(diff))
+    if args.compare_out:
+        with open(args.compare_out, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+        print(f"wrote {args.compare_out}")
+    else:
+        print(text)
+    return 0
 
 
 def run(args):
@@ -151,6 +181,15 @@ def run(args):
         sym: ctx["oi"] for sym, ctx in hl_ctx.items()
         if sym in {a["symbol"] for a in analyses}} | {"_ts": now.isoformat()})
 
+    # Retain/reflect: diff against the previous retained snapshot
+    # (if any) BEFORE writing this run's snapshot.
+    snap_dir = os.path.join(args.out, "snapshots")
+    changes = None
+    try:
+        prev = previous_snapshot(snap_dir)
+    except SnapshotError as e:
+        print(f"   WARNING: previous snapshot unreadable, diff skipped: {e}")
+        prev = None
     data = {
         "generated_utc": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
         "generated_local": now.strftime("%Y-%m-%d %H:%M UTC"),
@@ -171,11 +210,21 @@ def run(args):
         "no_candles": no_candles,
         "skipped": skipped,
         "oi_prev": oi_prev,
+        "changes_since_previous": changes,
     }
+    if prev is not None:
+        changes = compare(prev[1], canonical(data))
+        data["changes_since_previous"] = changes
+        print(f"   changes vs previous run: "
+              f"{len(changes['direction_changes'])} direction, "
+              f"{len(changes['score_changes'])} score, "
+              f"{changes['unchanged']} unchanged")
     md_path = os.path.join(args.out, f"signals-{date_str}.md")
     js_path = os.path.join(args.out, f"signals-{date_str}.json")
     open(md_path, "w").write(build_markdown(data))
     open(js_path, "w").write(build_json(data))
+    snap_path = write_snapshot(snap_dir, canonical(data), now)
+    print(f"  SNAP: {snap_path}")
 
     dt = time.time() - t0
     print(f"\nDONE in {dt:.0f}s — LONG {len(longs)} SHORT {len(shorts)} "
@@ -186,6 +235,8 @@ def run(args):
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.compare:
+        return run_compare(args)
     if args.min_score < 1 or args.min_score > 7:
         print("error: --min-score must be 1-7", file=sys.stderr)
         return 2

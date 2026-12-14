@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crypto-market-scanner"
-version = "0.3.0"
+version = "0.4.0"
 description = "Scan top crypto coins for LONG/SHORT entry signals (analysis only, stdlib-only)"
 readme = "README.md"
 license = {text = "MIT"}

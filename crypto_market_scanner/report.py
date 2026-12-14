@@ -3,6 +3,7 @@
 import json
 
 from .indicators import fmt, pct
+from .snapshot import render_markdown as render_changes
 
 
 def build_markdown(data):
@@ -66,6 +67,8 @@ def build_markdown(data):
                              "pass, flagged AGAINST BTC GATE.**\n")
         else:
             lines.append("BTC gate not active.\n")
+    if data.get("changes_since_previous"):
+        lines.append(render_changes(data["changes_since_previous"]))
     lines.append(f"## Summary: LONG {counts['LONG']} · SHORT {counts['SHORT']} · "
                  f"WAIT {counts['WAIT']} · long watchlist {counts['LONG_WATCH']} · "
                  f"top gainers {counts['TOP_GAINERS']}\n")

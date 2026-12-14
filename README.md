@@ -18,6 +18,10 @@ Markdown report + a machine-readable JSON file.
 - **Long watchlist** — coins leaning long but not entry-ready yet.
 - **Top gainers** — coins up ≥ 5% in 24h from the CoinGecko top-1000
   (watchlist, not entry signals).
+- **Run-to-run changes** — every scan retains a compact, append-only
+  signal snapshot; the next report opens with what changed (new /
+  dropped / reversed action signals, score & confidence moves, BTC
+  regime shift) instead of presenting each run as the first.
 - **Honest unknowns** — when a value cannot be computed it is reported as
   UNKNOWN, never guessed.
 
@@ -54,7 +58,17 @@ Options:
 --no-gainers     skip the top-1000 gainer pool
 --min-score N    minimum direction score for an action signal (default 5;
                  one point below still yields a LOW-confidence signal)
+--compare A B    offline: diff two signals/snapshot JSON files and exit
+                 (no network); --compare-format markdown|json,
+                 --compare-out FILE
 ```
+
+Each scan also writes `output/snapshots/signal-snapshot-YYYYMMDD-HHMMSS.json`
+(append-only — a same-second rerun gets a `-2` suffix, history is never
+overwritten) and, when a previous snapshot exists, a "Changes since
+previous run" section in the report. Example diff (sample run vs a
+labelled fictional second run):
+[`examples/signal-compare-sample.md`](examples/signal-compare-sample.md).
 
 Output per run: `output/signals-YYYY-MM-DD.md` and
 `output/signals-YYYY-MM-DD.json`, plus `output/oi_snapshot.json` (open
@@ -106,6 +120,17 @@ Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
 - **Negative results are results.** A run with zero action signals is a
   valid outcome, reported as such — the scanner does not lower its bar
   to manufacture signals.
+- **Retain/reflect snapshots (v0.4.0, pattern from
+  `hindsightai/hindsight`, MIT, via `web3-airdrop-tracker` v0.4.0).**
+  `snapshot.py`: canonical per-symbol record (direction/score/
+  confidence/rank), counts always recomputed from the signal list —
+  never trusted from the file — duplicate symbols and malformed
+  fields rejected fail-closed, a corrupt latest snapshot raises
+  instead of silently diffing against an older convenient one.
+  Ordering is by timestamp + same-second suffix, not lexicographic
+  (`...-020000-2.json` sorts *before* `...-020000.json` as a string;
+  caught by test). A direction flip is labelled honestly: new action,
+  dropped to WAIT, or REVERSED (LONG↔SHORT).
 - **Typed errors + load-once catalog (v0.3.0, patterns from `ccxt`,
   MIT).** `errors.py`: `ScannerError` base with `FetchRefused`
   (SSRF gate — never retried), `TransientError` (network/429/5xx —
