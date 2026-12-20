@@ -61,6 +61,9 @@ Options:
 --compare A B    offline: diff two signals/snapshot JSON files and exit
                  (no network); --compare-format markdown|json,
                  --compare-out FILE
+--dry-run        preview only: full scan + report printed to stdout +
+                 the exact files that WOULD be written, but nothing
+                 is written (output directory not even created)
 ```
 
 Each scan also writes `output/snapshots/signal-snapshot-YYYYMMDD-HHMMSS.json`
@@ -120,6 +123,18 @@ Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
 - **Negative results are results.** A run with zero action signals is a
   valid outcome, reported as such — the scanner does not lower its bar
   to manufacture signals.
+- **Preview-before-effect (v0.5.0, pattern from
+  `walidboulanouar/freefall`, MIT — dry-run mode that plans on the
+  real screen without clicking, live mode only on explicit request).**
+  Every scan computes its full write plan (`plan_writes`: report,
+  JSON, OI snapshot, signal snapshot) before any file is touched and
+  prints it up front under `--dry-run`; `persist_run` is the single
+  write path, and with `dry_run=True` it returns the plan and writes
+  nothing — no directory creation, no snapshot, no OI update. That
+  last part is the point: a preview must not move the baselines the
+  next real run diffs against. Tests assert byte-identical
+  preservation of an existing output tree across a dry run.
+  Example: [`examples/dry-run-sample.txt`](examples/dry-run-sample.txt).
 - **Retain/reflect snapshots (v0.4.0, pattern from
   `hindsightai/hindsight`, MIT, via `web3-airdrop-tracker` v0.4.0).**
   `snapshot.py`: canonical per-symbol record (direction/score/

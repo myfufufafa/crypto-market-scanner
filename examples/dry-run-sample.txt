@@ -1,0 +1,19 @@
+# Example --dry-run output (top-10 smoke run, 2026-12-20; report body trimmed)
+[01:59:49 UTC] crypto-market-scanner v0.4.0 — start (universe top-10)
+   DRY RUN — preview only, nothing will be written. Files that WOULD be written:
+     /tmp/cms-dryrun-smoke/signals-2026-12-20.md
+     /tmp/cms-dryrun-smoke/signals-2026-12-20.json
+     /tmp/cms-dryrun-smoke/oi_snapshot.json
+     /tmp/cms-dryrun-smoke/snapshots/signal-snapshot-20261220-015949.json
+...
+   effective universe: 7 coins (top-10 ∩ Binance spot, ex stable/wrapped)
+   analysed: 7 coins; no candles: 0
+   BTC regime (proxy): BULLISH score 65/100; gate=None
+- Universe: top-10 market cap ∩ Binance spot listing = **7 coins** (ex stable/wrapped); fully analysed: **7**; no Hyperliquid candles: 0. Binance-listed coins without a Hyperliquid perp cannot be TA-scanned (Binance API geo-blocked from this network).
+## BTC regime (short-horizon proxy)
+DONE in 115s — LONG 0 SHORT 0 WAIT 7 WATCH 3 GAINERS 0
+  WOULD WRITE: /tmp/cms-dryrun-smoke/signals-2026-12-20.md
+  WOULD WRITE: /tmp/cms-dryrun-smoke/signals-2026-12-20.json
+  WOULD WRITE: /tmp/cms-dryrun-smoke/snapshots/signal-snapshot-20261220-015949.json
+  DRY RUN complete — no files written, output directory untouched.
+# /tmp/cms-dryrun-smoke was never created — verified with ls after the run.

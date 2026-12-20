@@ -29,7 +29,8 @@ from .indicators import fmt
 from .report import build_json, build_markdown
 from .snapshot import (SnapshotError, canonical, compare,
                        load_snapshot_file, previous_snapshot,
-                       render_json, render_markdown, write_snapshot)
+                       render_json, render_markdown, snapshot_filename,
+                       write_snapshot)
 from .universe import Universe
 
 
@@ -42,6 +43,11 @@ def parse_args(argv=None):
                    help="top-N coins by market cap to scan (default 250)")
     p.add_argument("--out", default="output",
                    help="output directory for report + JSON (default ./output)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="preview only: run the full scan and print the "
+                        "report + the exact files that WOULD be written, "
+                        "but write nothing (no report, JSON, snapshot, or "
+                        "OI snapshot; the output directory is not created)")
     p.add_argument("--no-gainers", action="store_true",
                    help="skip the top-1000 gainer pool")
     p.add_argument("--min-score", type=int, default=5,
@@ -56,6 +62,49 @@ def parse_args(argv=None):
                    help="write --compare output to FILE instead of stdout")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
+
+
+def plan_writes(out_dir, now):
+    """Every file a scan would write, computed BEFORE any of them is.
+
+    Preview-before-effect: the plan is printed at scan start (and is
+    all a --dry-run ever produces), so the operator sees the exact
+    side effects up front instead of discovering them afterwards.
+    The snapshot name is the base name; an append-only same-second
+    rerun may add a -2/-3 suffix at write time.
+    """
+    date_str = now.strftime("%Y-%m-%d")
+    snap_dir = os.path.join(out_dir, "snapshots")
+    return {
+        "markdown": os.path.join(out_dir, f"signals-{date_str}.md"),
+        "json": os.path.join(out_dir, f"signals-{date_str}.json"),
+        "oi_snapshot": os.path.join(out_dir, "oi_snapshot.json"),
+        "snapshot_dir": snap_dir,
+        "snapshot": os.path.join(snap_dir, snapshot_filename(now)),
+    }
+
+
+def persist_run(data, out_dir, now, oi_data, dry_run=False):
+    """Write a finished scan's files, or only plan them (dry_run).
+
+    Returns the plan dict; in a real run the "snapshot" entry is the
+    actual append-only path written. A dry run touches nothing: no
+    directory creation, no report/JSON, no snapshot, no OI update —
+    so the next real run still diffs against the same previous
+    snapshot and the same OI baseline.
+    """
+    plan = plan_writes(out_dir, now)
+    if dry_run:
+        return plan
+    os.makedirs(out_dir, exist_ok=True)
+    save_oi_snapshot(plan["oi_snapshot"], oi_data)
+    with open(plan["markdown"], "w", encoding="utf-8") as fh:
+        fh.write(build_markdown(data))
+    with open(plan["json"], "w", encoding="utf-8") as fh:
+        fh.write(build_json(data))
+    plan["snapshot"] = write_snapshot(plan["snapshot_dir"],
+                                      canonical(data), now)
+    return plan
 
 
 def run_compare(args):
@@ -81,9 +130,14 @@ def run_compare(args):
 def run(args):
     t0 = time.time()
     now = datetime.now(timezone.utc)
-    date_str = now.strftime("%Y-%m-%d")
+    plan = plan_writes(args.out, now)
     print(f"[{now.strftime('%H:%M:%S')} UTC] crypto-market-scanner v{__version__} "
           f"— start (universe top-{args.universe})")
+    if args.dry_run:
+        print("   DRY RUN — preview only, nothing will be written. "
+              "Files that WOULD be written:")
+        for key in ("markdown", "json", "oi_snapshot", "snapshot"):
+            print(f"     {plan[key]}")
 
     print("1) Testing Binance reachability...")
     reach = test_binance_reachability()
@@ -116,8 +170,9 @@ def run(args):
     print(f"   effective universe: {len(universe)} coins "
           f"(top-{args.universe} ∩ Binance spot, ex stable/wrapped)")
 
-    os.makedirs(args.out, exist_ok=True)
-    oi_path = os.path.join(args.out, "oi_snapshot.json")
+    if not args.dry_run:
+        os.makedirs(args.out, exist_ok=True)
+    oi_path = plan["oi_snapshot"]
     oi_prev = load_oi_snapshot(oi_path)
 
     analyses, no_candles = [], []
@@ -176,14 +231,15 @@ def run(args):
     gainers = [] if args.no_gainers else top_gainers(
         gainers_pool, ana_by_sym, bases)
 
-    # Save OI snapshot for the next run.
-    save_oi_snapshot(oi_path, {
-        sym: ctx["oi"] for sym, ctx in hl_ctx.items()
-        if sym in {a["symbol"] for a in analyses}} | {"_ts": now.isoformat()})
+    # OI snapshot for the next run (written by persist_run; a dry run
+    # must not move this baseline).
+    oi_data = {sym: ctx["oi"] for sym, ctx in hl_ctx.items()
+               if sym in {a["symbol"] for a in analyses}} \
+        | {"_ts": now.isoformat()}
 
     # Retain/reflect: diff against the previous retained snapshot
     # (if any) BEFORE writing this run's snapshot.
-    snap_dir = os.path.join(args.out, "snapshots")
+    snap_dir = plan["snapshot_dir"]
     changes = None
     try:
         prev = previous_snapshot(snap_dir)
@@ -211,6 +267,7 @@ def run(args):
         "skipped": skipped,
         "oi_prev": oi_prev,
         "changes_since_previous": changes,
+        "dry_run": bool(args.dry_run),
     }
     if prev is not None:
         changes = compare(prev[1], canonical(data))
@@ -219,22 +276,32 @@ def run(args):
               f"{len(changes['direction_changes'])} direction, "
               f"{len(changes['score_changes'])} score, "
               f"{changes['unchanged']} unchanged")
-    md_path = os.path.join(args.out, f"signals-{date_str}.md")
-    js_path = os.path.join(args.out, f"signals-{date_str}.json")
-    open(md_path, "w").write(build_markdown(data))
-    open(js_path, "w").write(build_json(data))
-    snap_path = write_snapshot(snap_dir, canonical(data), now)
-    print(f"  SNAP: {snap_path}")
+    written = persist_run(data, args.out, now, oi_data,
+                          dry_run=args.dry_run)
+    if args.dry_run:
+        print("\n--- report preview (not written) ---")
+        print(build_markdown(data))
+        print("--- end preview ---")
 
     dt = time.time() - t0
     print(f"\nDONE in {dt:.0f}s — LONG {len(longs)} SHORT {len(shorts)} "
           f"WAIT {len(waits)} WATCH {len(watch)} GAINERS {len(gainers)}")
-    print(f"  MD:   {md_path}\n  JSON: {js_path}")
+    label = "WOULD WRITE" if args.dry_run else "WROTE"
+    print(f"  {label}: {written['markdown']}")
+    print(f"  {label}: {written['json']}")
+    print(f"  {label}: {written['snapshot']}")
+    if args.dry_run:
+        print("  DRY RUN complete — no files written, output directory "
+              "untouched.")
     return data
 
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.dry_run and args.compare:
+        print("error: --dry-run applies to a scan; --compare is already "
+              "read-only unless --compare-out is given", file=sys.stderr)
+        return 2
     if args.compare:
         return run_compare(args)
     if args.min_score < 1 or args.min_score > 7:
