@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timezone
 
 from . import __version__
+from .contract import coverage_summary
 from .analyze import (analyze_coin, btc_regime, build_signal,
                       long_watchlist, top_gainers)
 from .fetch import (fetch_binance_spot_bases,
@@ -176,15 +177,16 @@ def run(args):
     oi_prev = load_oi_snapshot(oi_path)
 
     analyses, no_candles = [], []
+    data_warnings = {}
     for c in universe:
         sym = c["symbol"]
         if not c["hl_listed"]:
             no_candles.append((sym, "no Hyperliquid perp — TA candles unavailable"))
             continue
         try:
-            c4 = fetch_candles(sym, "4h", 1000)
+            c4, warn4 = fetch_candles(sym, "4h", 1000)
             time.sleep(0.15)
-            c1 = fetch_candles(sym, "1h", 500)
+            c1, warn1 = fetch_candles(sym, "1h", 500)
             time.sleep(0.15)
         except Exception as e:
             no_candles.append((sym, f"candle fetch failed: {e}"))
@@ -192,13 +194,23 @@ def run(args):
         if len(c4) < 60 or len(c1) < 60:
             no_candles.append((sym, f"too few candles: 4H={len(c4)} 1H={len(c1)}"))
             continue
+        warnings = [f"4H: {w}" for w in warn4] + [f"1H: {w}" for w in warn1]
+        if warnings:
+            data_warnings[sym] = warnings
         a = analyze_coin(sym, c4, c1, hl_ctx.get(sym, {}))
         a["rank"] = c["rank"]
         a["mcap"] = c["mcap"]
+        a["data_warnings"] = warnings
         analyses.append(a)
         print(f"   {sym}: 4H bars={len(c4)} L={a['long_score']} "
               f"S={a['short_score']} RSI4={a['rsi4']:.0f} px={fmt(a['price'])}")
+    scannable = sum(1 for c in universe if c["hl_listed"])
+    coverage = coverage_summary(len(universe), scannable,
+                                  len(analyses), len(data_warnings))
     print(f"   analysed: {len(analyses)} coins; no candles: {len(no_candles)}")
+    print(f"   data coverage: {coverage['coverage_pct_of_scannable']}% of "
+          f"{scannable} scannable, {len(data_warnings)} degraded "
+          f"series — verdict {coverage['verdict']}")
 
     # BTC regime + gate.
     btc_a = next((a for a in analyses if a["symbol"] == "BTC"), None)
@@ -221,6 +233,7 @@ def run(args):
                            min_score=args.min_score)
         sig["rank"] = a["rank"]
         sig["mcap"] = a["mcap"]
+        sig["data_warnings"] = a.get("data_warnings", [])
         signals.append(sig)
     longs = [s for s in signals if s["direction"] == "LONG"]
     shorts = [s for s in signals if s["direction"] == "SHORT"]
@@ -264,6 +277,7 @@ def run(args):
         "long_watch": watch,
         "top_gainers": gainers,
         "no_candles": no_candles,
+        "data_quality": {**coverage, "warnings": data_warnings},
         "skipped": skipped,
         "oi_prev": oi_prev,
         "changes_since_previous": changes,

@@ -40,6 +40,17 @@ def build_markdown(data):
                  f"no Hyperliquid candles: {len(data['no_candles'])}. "
                  "Binance-listed coins without a Hyperliquid perp cannot be "
                  "TA-scanned (Binance API geo-blocked from this network).")
+    dq = data.get("data_quality")
+    if dq:
+        pct_s = (f"{dq['coverage_pct_of_scannable']}%"
+                 if dq["coverage_pct_of_scannable"] is not None else "n/a")
+        lines.append(f"- Data coverage: **{dq['verdict']}** — analysed "
+                     f"{dq['analyzed']} of {dq['scannable']} scannable "
+                     f"coins ({pct_s}); {dq['degraded_series']} series "
+                     "with data-quality warnings (gaps/stale/out-of-order; "
+                     "named per coin in the JSON `data_quality.warnings`). "
+                     "A degraded or poor verdict means signals may be "
+                     "missing, not that none exist.")
     oi_prev = data.get("oi_prev") or {}
     oi_keys = [k for k in oi_prev if k != "_ts"]
     oi_note = ("OI change = vs previous run's snapshot "
@@ -84,6 +95,9 @@ def build_markdown(data):
                          f"TP1: **{fmt(s['tp1'])}** · TP2: **{fmt(s['tp2'])}**")
             lines.append(f"- Invalidation: {s['invalidation']}")
             lines.append(f"- Reason: {s['reason']}")
+            if s.get("data_warnings"):
+                lines.append("- Data warnings: "
+                             + "; ".join(s["data_warnings"]))
             f8 = a["funding_h"] * 8 * 100 if a["funding_h"] is not None else None
             rsi4_s = f"{a['rsi4']:.0f}" if a["rsi4"] is not None else "UNKNOWN"
             rsi1_s = f"{a['rsi1']:.0f}" if a["rsi1"] is not None else "UNKNOWN"

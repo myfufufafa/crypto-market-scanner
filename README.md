@@ -24,6 +24,13 @@ Markdown report + a machine-readable JSON file.
   regime shift) instead of presenting each run as the first.
 - **Honest unknowns** — when a value cannot be computed it is reported as
   UNKNOWN, never guessed.
+- **Upstream contract validation + coverage verdict** — every
+  Hyperliquid payload is checked against an explicit contract before
+  indicators trust it; violations skip the coin with the reason
+  recorded, data-quality warnings (gaps, stale/out-of-order bars)
+  travel with the signal, and each report states how much of the
+  scannable universe the run actually saw
+  (complete / degraded / poor).
 
 ## Data sources (all public, no API key)
 
@@ -123,6 +130,25 @@ Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
 - **Negative results are results.** A run with zero action signals is a
   valid outcome, reported as such — the scanner does not lower its bar
   to manufacture signals.
+- **Payload contracts (v0.6.0, pattern from
+  `kalil0321/reverse-api-engineer`, MIT — a typed client derived from
+  the traffic a site actually sends, saved config re-validated before
+  a session, an offline `doctor` preflight that refuses unsupported
+  setups).** `contract.py` states the Hyperliquid payload shape
+  explicitly and checks it on every fetch. Contract violations raise
+  and skip the coin with the reason recorded: non-list payloads,
+  missing keys, booleans/non-finite/non-positive prices, negative
+  volume, self-contradicting OHLC, duplicate timestamps, future
+  bars, and a `metaAndAssetCtxs` reply whose halves differ in length
+  (the old code `zip`-truncated that silently). Usable-but-degraded
+  series return warnings instead — missing bars, irregular spacing,
+  out-of-order rows, misaligned buckets, a stale last bar — which
+  travel with the coin's signal and cap the run's coverage verdict
+  (`coverage_summary`: analysed vs *scannable* coins, complete
+  ≥95% with no degraded series, degraded ≥80%, poor below that), so
+  a run that saw half its universe says so in the report instead of
+  presenting missing signals as absent ones. Example:
+  [`examples/data-quality-sample.txt`](examples/data-quality-sample.txt).
 - **Preview-before-effect (v0.5.0, pattern from
   `walidboulanouar/freefall`, MIT — dry-run mode that plans on the
   real screen without clicking, live mode only on explicit request).**

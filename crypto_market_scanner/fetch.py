@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
+from crypto_market_scanner.contract import parse_hl_ctx, validate_candles
 from crypto_market_scanner.errors import (
     FetchRefused, TransientError, UpstreamError,
 )
@@ -210,34 +211,30 @@ def fetch_binance_spot_bases(max_pages=12):
 
 
 def fetch_hl_ctx():
-    """Hyperliquid per-asset context: funding/hour, OI, volume, mark price."""
-    meta, ctxs = hl_post({"type": "metaAndAssetCtxs"})
-    out = {}
-    for m, c in zip(meta["universe"], ctxs):
-        out[m["name"]] = {
-            "funding_h": float(c["funding"]),        # per hour, decimal
-            "oi": float(c["openInterest"]),           # coin units
-            "day_ntl_vlm": float(c["dayNtlVlm"]),     # USD, 24h
-            "mark": float(c["markPx"]),
-            "prev_day_px": float(c["prevDayPx"]),
-            "max_lev": m.get("maxLeverage"),
-        }
-    return out
+    """Hyperliquid per-asset context: funding/hour, OI, volume, mark price.
+
+    The reply is validated against its contract (``contract.py``)
+    before use — a length mismatch between the universe and context
+    halves raises instead of zip-truncating assets away silently.
+    """
+    return parse_hl_ctx(hl_post({"type": "metaAndAssetCtxs"}))
 
 
 def fetch_candles(coin, interval, hours):
-    """Hyperliquid candle snapshot, oldest-first, normalized dicts."""
+    """Hyperliquid candle snapshot, validated against its contract.
+
+    Returns ``(candles, warnings)``: oldest-first normalized dicts and
+    data-quality warnings (gaps, stale last bar, ...). A contract
+    violation raises ``ContractError`` — the caller records the coin
+    as not analysed with that reason instead of feeding indicators
+    data that cannot be what it claims to be.
+    """
     end = now_ms()
     start = end - int(hours * 3600 * 1000)
     raw = hl_post({"type": "candleSnapshot", "req": {
         "coin": coin, "interval": interval,
         "startTime": start, "endTime": end}})
-    out = []
-    for r in raw:
-        out.append({"t": int(r["t"]), "o": float(r["o"]), "h": float(r["h"]),
-                    "l": float(r["l"]), "c": float(r["c"]), "v": float(r["v"])})
-    out.sort(key=lambda x: x["t"])
-    return out
+    return validate_candles(raw, interval, now_ms=end)
 
 
 def load_oi_snapshot(path):
