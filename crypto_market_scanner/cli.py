@@ -20,6 +20,9 @@ from datetime import datetime, timezone
 
 from . import __version__
 from .contract import coverage_summary
+from .history import (HistoryError, analyze_history, load_history)
+from .history import render_json as render_history_json
+from .history import render_text as render_history_text
 from .analyze import (analyze_coin, btc_regime, build_signal,
                       long_watchlist, top_gainers)
 from .fetch import (fetch_binance_spot_bases,
@@ -61,6 +64,14 @@ def parse_args(argv=None):
                    default="markdown", help="--compare output format")
     p.add_argument("--compare-out", metavar="FILE",
                    help="write --compare output to FILE instead of stdout")
+    p.add_argument("--history", metavar="DIR",
+                   help="offline: signal-persistence report over the "
+                        "retained snapshots in DIR (streaks, flapping, "
+                        "persistent actions; no network)")
+    p.add_argument("--history-format", choices=("text", "json"),
+                   default="text", help="--history output format")
+    p.add_argument("--history-out", metavar="FILE",
+                   help="write --history output to FILE instead of stdout")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args(argv)
 
@@ -123,6 +134,25 @@ def run_compare(args):
         with open(args.compare_out, "w", encoding="utf-8") as fh:
             fh.write(text + "\n")
         print(f"wrote {args.compare_out}")
+    else:
+        print(text)
+    return 0
+
+
+def run_history(args):
+    """Offline persistence report; never touches the network."""
+    try:
+        report = analyze_history(load_history(args.history))
+    except (HistoryError, SnapshotError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    text = (render_history_json(report)
+            if args.history_format == "json"
+            else render_history_text(report))
+    if args.history_out:
+        with open(args.history_out, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+        print(f"wrote {args.history_out}")
     else:
         print(text)
     return 0
@@ -316,8 +346,19 @@ def main(argv=None):
         print("error: --dry-run applies to a scan; --compare is already "
               "read-only unless --compare-out is given", file=sys.stderr)
         return 2
+    if args.history and args.compare:
+        print("error: --history and --compare are separate offline "
+              "modes; pick one", file=sys.stderr)
+        return 2
+    if args.dry_run and args.history:
+        print("error: --dry-run applies to a scan; --history is "
+              "already read-only unless --history-out is given",
+              file=sys.stderr)
+        return 2
     if args.compare:
         return run_compare(args)
+    if args.history:
+        return run_history(args)
     if args.min_score < 1 or args.min_score > 7:
         print("error: --min-score must be 1-7", file=sys.stderr)
         return 2

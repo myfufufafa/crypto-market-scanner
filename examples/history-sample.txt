@@ -1,0 +1,14 @@
+# Fictional example (invented 5-run window, not live signals):
+#   python -m crypto_market_scanner --history output/snapshots
+
+Signal persistence over 5 retained runs (2026-12-25 02:00:00 UTC -> 2026-12-29 02:00:00 UTC), 6 symbols tracked.
+Verdicts: persistent_action=2, flapping=1, stable_wait=1, new=1, dropped=1
+
+BTC        persistent_action  LONG score 7 streak 5 present 5/5 changes 0 reversals 0  [L6 L6 L7 L6 L7]
+SOL        persistent_action  LONG score 6 streak 3 present 5/5 changes 1 reversals 0  [W2 W3 L5 L6 L6]
+ETH        flapping           LONG score 5 streak 1 present 5/5 changes 4 reversals 4  [L5 S5 L6 S5 L5]
+XRP        stable_wait        WAIT score 1 streak 5 present 5/5 changes 0 reversals 0  [W1 W1 W1 W1 W1]
+ADA        new                LONG score 5 streak 1 present 1/5 changes 0 reversals 0  [L5]
+DOGE       dropped            LONG score 5 streak 0 present 2/5 changes 0 reversals 0  [L5 L5]
+
+Streak = consecutive latest runs present with the same direction (absence breaks it). Persistent != profitable: this measures signal stability, not win probability.

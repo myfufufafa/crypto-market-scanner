@@ -22,6 +22,12 @@ Markdown report + a machine-readable JSON file.
   signal snapshot; the next report opens with what changed (new /
   dropped / reversed action signals, score & confidence moves, BTC
   regime shift) instead of presenting each run as the first.
+- **Signal persistence** — `--history` reads every retained snapshot
+  and separates a LONG that has printed five runs in a row from one
+  that reversed out of SHORT last run: streaks (absence breaks them),
+  direction changes, LONG↔SHORT reversals, and a named verdict per
+  symbol (persistent_action / emerging / flapping / stable_wait /
+  unsettled_wait / new / dropped). Stability, not win probability.
 - **Honest unknowns** — when a value cannot be computed it is reported as
   UNKNOWN, never guessed.
 - **Upstream contract validation + coverage verdict** — every
@@ -68,6 +74,9 @@ Options:
 --compare A B    offline: diff two signals/snapshot JSON files and exit
                  (no network); --compare-format markdown|json,
                  --compare-out FILE
+--history DIR    offline: persistence report over retained snapshots
+                 in DIR (streaks/flapping/persistent actions);
+                 --history-format text|json, --history-out FILE
 --dry-run        preview only: full scan + report printed to stdout +
                  the exact files that WOULD be written, but nothing
                  is written (output directory not even created)
@@ -130,6 +139,21 @@ Levels: risk 1.5 ATR; TP1 +2R; TP2 +3R. Extended > 2 ATR from EMA20: WAIT.
 - **Negative results are results.** A run with zero action signals is a
   valid outcome, reported as such — the scanner does not lower its bar
   to manufacture signals.
+- **Persistent findings, not one-shot reports (v0.7.0, pattern from
+  `BitterSecurity/Decepticon`, Apache-2.0 — findings persist in a
+  knowledge graph across the whole engagement instead of dying in a
+  one-shot report; design studied via README, no code adopted, and
+  nothing offensive is run here).** The retained snapshots are this
+  scanner's findings store; `history.py` reads the whole window:
+  streak counts consecutive latest runs present with the same
+  direction (absence breaks it — a symbol that vanished and came
+  back did not persist), reversals count LONG↔SHORT transitions
+  only (moves through WAIT are changes, not reversals), and
+  `flapping` (>= 3 changes or >= 2 reversals) is named even when
+  the latest streak looks calm, because the window's instability is
+  the finding. One corrupt snapshot aborts the report with the file
+  named — silently dropping a run would fabricate streaks. Example:
+  [`examples/history-sample.txt`](examples/history-sample.txt).
 - **Payload contracts (v0.6.0, pattern from
   `kalil0321/reverse-api-engineer`, MIT — a typed client derived from
   the traffic a site actually sends, saved config re-validated before
